@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          request.auth.token.keys().hasAll(['email', 'email_verified']) &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() in [
+            'lifeslow34@gmail.com',
+            'aomhaha502022@gmail.com',
+            'ghostm.slowlife@gmail.com',
+            'ghostm.slowlife4@gmail.com',
+            'ghostm.slowlife5@gmail.com',
+            'sova2519@gmail.com'
+          ]
+        )
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId in ['slot_1', 'slot_2', 'slot_3', 'slot_4'];
+    }
+
+    function isValidNameKey(nameKey) {
+      return nameKey is string && nameKey.size() >= 4 && nameKey.size() <= 320 && nameKey.matches('^n_[0-9a-f]+$');
+    }
+
+    function isValidCharacterSlotData(data, userId, slotId) {
+      return data.keys().hasAll([
+        'userId',
+        'slotId',
+        'characterClass',
+        'displayName',
+        'level',
+        'exp',
+        'gold',
+        'weaponMode',
+        'equippedSet',
+        'learnedSkills',
+        'lastMapId',
+        'playerHp',
+        'updatedAt'
+      ])
+      && data.userId == userId
+      && data.slotId == slotId
+      && data.characterClass in ['knight', 'elf']
+      && data.displayName is string
+      && data.displayName.size() >= 1
+      && data.displayName.size() <= 48
+      && data.level is int && data.level >= 1 && data.level <= 60
+      && data.exp is int && data.exp >= 0 && data.exp <= 10000000
+      && data.gold is int && data.gold >= 0 && data.gold <= 10000000
+      && data.playerHp is int && data.playerHp >= 0 && data.playerHp <= 500000
+      && data.weaponMode in ['sword', 'bow']
+      && data.equippedSet is string && data.equippedSet.size() >= 1 && data.equippedSet.size() <= 32
+      && data.lastMapId is string && isValidId(data.lastMapId)
+      && data.learnedSkills is list && data.learnedSkills.size() >= 1 && data.learnedSkills.size() <= 64
+      && (!('claimedLevelRewards' in data) || (data.claimedLevelRewards is list && data.claimedLevelRewards.size() <= 32));
+    }
+
+    function isValidWorldMap(mapId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+        'mapId',
+        'name',
+        'biome',
+        'version',
+        'playableRadius',
+        'terrainSize',
+        'playerSpawn',
+        'bossSpawn',
+        'shrineCenter',
+        'castlePos',
+        'portals',
+        'guardSpawns',
+        'landmarks',
+        'monsterSpawns',
+        'crystalCoords',
+        'treeCoords',
+        'rockCoords',
+        'updatedBy',
+        'updatedAt'
+      ])
+      && data.mapId == mapId
+      && isValidId(data.mapId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+      && data.biome in ['village', 'heaven_forest', 'demon_cave', 'ghost_wasteland', 'pharaoh_temple']
+      && data.version is number && data.version >= 1 && data.version <= 10000
+      && data.playableRadius is number && data.playableRadius >= 20 && data.playableRadius <= 500
+      && data.terrainSize is number && data.terrainSize >= 60 && data.terrainSize <= 2000
+      && data.updatedBy == request.auth.uid
+      && data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && request.resource.data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 48
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && request.resource.data.uid == resource.data.uid
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /characters/{slotId} {
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow get, delete: if isValidId(userId) && isValidSlotId(slotId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId)
+          && isValidSlotId(slotId)
+          && (isOwner(userId) || isAdmin())
+          && isValidCharacterSlotData(request.resource.data, userId, slotId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidSlotId(slotId)
+          && (isOwner(userId) || isAdmin())
+          && isValidCharacterSlotData(request.resource.data, userId, slotId)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.slotId == resource.data.slotId
+          && (!('characterClass' in resource.data) || request.resource.data.characterClass == resource.data.characterClass)
+          && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+
+    match /characterNames/{nameKey} {
+      allow get: if isSignedIn() && isValidNameKey(nameKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidNameKey(nameKey)
+        && request.resource.data.keys().hasAll(['ownerUid', 'slotId', 'displayName', 'normalizedName', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'slotId', 'displayName', 'normalizedName', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && isValidSlotId(request.resource.data.slotId)
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 48
+        && request.resource.data.normalizedName is string
+        && request.resource.data.normalizedName.size() >= 1
+        && request.resource.data.normalizedName.size() <= 48
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidNameKey(nameKey)
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /playerSaves/{userId} {
+      allow get, delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create, update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && request.resource.data.userId == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 48
+        && request.resource.data.updatedAt == request.time;
+      allow list: if isAdmin();
+    }
+
+    match /worldMaps/{mapId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(mapId) && isAdmin() && isValidWorldMap(mapId);
+      allow delete: if isValidId(mapId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
